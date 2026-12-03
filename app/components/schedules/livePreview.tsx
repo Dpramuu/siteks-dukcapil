@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { PLATFORMS, type Platform } from './types';
+import ScheduleMedia from './ScheduleMedia';
 import { PLATFORM_LIMIT } from './meta';
 
 type Props = {
@@ -22,6 +23,7 @@ type Props = {
   setPlatform: (p: Platform) => void;
   title: string;
   caption: string;
+  video?: boolean;
   photo?: string | null;
   availablePlatforms?: Platform[];
 };
@@ -34,11 +36,12 @@ export default function LivePreview({
   title,
   caption,
   photo,
+  video,
   availablePlatforms,
 }: Props) {
   const platformsToDisplay =
     availablePlatforms && availablePlatforms.length > 0
-      ? PLATFORMS.filter((p) => availablePlatforms.includes(p))
+      ? availablePlatforms
       : PLATFORMS;
 
   useEffect(() => {
@@ -102,7 +105,7 @@ export default function LivePreview({
 
             <div className="relative flex aspect-square items-center justify-center bg-bg">
               {photo ? (
-                <img
+                <ScheduleMedia video={video}
                   src={photo}
                   alt="Pratinjau foto"
                   className="h-full w-full object-cover"
@@ -144,7 +147,7 @@ export default function LivePreview({
           </div>
         )}
 
-        {platform === 'Twitter' && (
+        {(platform === 'Twitter' || platform === 'Facebook') && (
           <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <div className="flex gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-white">
@@ -171,7 +174,7 @@ export default function LivePreview({
 
                 <div className="mt-3 flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-bg text-xs text-muted">
                   {photo ? (
-                    <img
+                    <ScheduleMedia video={video}
                       src={photo}
                       alt="Pratinjau lampiran"
                       className="h-full w-full object-cover"
@@ -184,6 +187,11 @@ export default function LivePreview({
                   )}
                 </div>
 
+                {platform === 'Facebook' ? (
+                  <div className="mt-3 flex justify-between border-t border-line pt-2 text-xs text-muted">
+                    <span>Suka</span><span>Komentar</span><span>Bagikan</span>
+                  </div>
+                ) : (
                 <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-muted">
                   <span className="flex items-center gap-1.5">
                     <MessageCircle className="h-4 w-4" />
@@ -206,6 +214,7 @@ export default function LivePreview({
                     <Share2 className="h-4 w-4" />
                   </span>
                 </div>
+                )}
               </div>
             </div>
           </div>
@@ -215,7 +224,7 @@ export default function LivePreview({
           <div className="relative mx-auto flex aspect-[9/14] w-full max-w-[270px] select-none flex-col justify-between overflow-hidden rounded-3xl border border-line bg-black p-3.5 text-white shadow-sm">
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-zinc-900 via-black to-zinc-950">
               {photo ? (
-                <img
+                <ScheduleMedia video={video}
                   src={photo}
                   alt="Pratinjau TikTok"
                   className="absolute inset-0 h-full w-full object-cover opacity-80"

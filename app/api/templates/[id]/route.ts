@@ -55,7 +55,7 @@ export async function PATCH(
       body.platform !== undefined &&
       body.platform !== "Instagram" &&
       body.platform !== "TikTok" &&
-      body.platform !== "Twitter"
+      body.platform !== "Facebook" && body.platform !== "Twitter"
     ) {
       return NextResponse.json(
         { error: "Platform tidak valid" },

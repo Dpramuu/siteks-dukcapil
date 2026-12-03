@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     if (
       body.platform !== "Instagram" &&
       body.platform !== "TikTok" &&
-      body.platform !== "Twitter"
+      body.platform !== "Facebook"
     ) {
       return NextResponse.json(
         { error: "Platform tidak valid" },

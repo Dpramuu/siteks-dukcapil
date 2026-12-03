@@ -25,7 +25,7 @@ interface PlatformRow {
 
 type ScheduleState = "done" | "overdue" | "pending" | "draft";
 
-const PLATFORMS: Platform[] = ["Instagram", "TikTok", "Twitter"];
+const PLATFORMS: Platform[] = ["Instagram", "TikTok", "Facebook"];
 
 const emptyYear = (): MonthBucket[] =>
   Array.from({ length: 12 }, () => ({ done: 0, pending: 0, overdue: 0 }));
@@ -142,7 +142,8 @@ export default async function DashboardRoute() {
     const when = toDate(schedule.scheduled_for);
 
     const allUploaded =
-      platforms.length > 0 && platforms.every((p) => p.is_uploaded);
+      schedule.status === "published" ||
+      (platforms.length > 0 && platforms.every((p) => p.is_uploaded));
 
     let state: ScheduleState;
 

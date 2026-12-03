@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 
 import Dialog from '@/app/components/ui/Dialog';
+import ScheduleMedia from './ScheduleMedia';
 import LivePreview from './livePreview';
 import TemplateModal from './templateModal';
 import { PLATFORMS, type Platform, type Schedule, type Template } from './types';
@@ -25,11 +26,11 @@ type Props = {
 };
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const ALLOWED_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
+const ALLOWED_EXT = ['jpg', 'jpeg', 'png', 'webp', 'mp4'];
 const TIME_PRESETS = ['07:00', '12:00', '16:00', '19:00'];
 
-const isValidImage = (f: File) => {
+const isValidMedia = (f: File) => {
   const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
   return (
     (ALLOWED_TYPES.includes(f.type) || ALLOWED_EXT.includes(ext)) &&
@@ -60,7 +61,7 @@ export default function ScheduleForm({
   const [selectedPlatforms, setSelectedPlatforms] = useState<Platform[]>(
     initial?.platforms && initial.platforms.length > 0
       ? initial.platforms
-      : ['Instagram', 'TikTok', 'Twitter'],
+      : ['Instagram', 'TikTok', 'Facebook'],
   );
   const [previewPlatform, setPreviewPlatform] = useState<Platform>(
     initial?.platforms && initial.platforms.length > 0
@@ -75,6 +76,63 @@ export default function ScheduleForm({
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [photoError, setPhotoError] = useState('');
+
+  const revision = useRef(0);
+  const imageRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    revision.current++;
+    imageRequest.current?.abort();
+  }, []);
+  const captionInput = useRef<HTMLTextAreaElement>(null);
+  const [autoTikTok,setAutoTikTok] = useState(false);
+  const [autoFacebook, setAutoFacebook] = useState(false);
+  const [autoInstagram, setAutoInstagram] = useState(false);
+  const [imageRef, setImageRef] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [notes, setNotes] = useState('');
+  const [captionError, setCaptionError] = useState('');
+
+  function resetImage() {
+    revision.current++;
+    imageRequest.current?.abort();
+    setAutoTikTok(false);
+    setAutoFacebook(false);
+    setAutoInstagram(false);
+    setImageRef('');
+    setDraft('');
+    setNotes('');
+    setCaptionError('');
+    setUploading(false);
+    setGenerating(false);
+  }
+
+  async function generate() {
+    if (!imageRef || generating) return;
+    const version = revision.current;
+    setGenerating(true);
+    setCaptionError('');
+    try {
+      const controller = new AbortController();
+      imageRequest.current = controller;
+      const res = await fetch('/api/captions/generate', {
+        signal: controller.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageRef }),
+      });
+      const data = await res.json();
+      if (version !== revision.current) return;
+      if (!res.ok) { setCaptionError(data.error); return; }
+      setNotes(data.notes);
+      if (captionInput.current?.value.trim()) setDraft(data.caption);
+      else { setCaption(data.caption); setDraft(''); }
+    } catch {
+      if (version === revision.current) setCaptionError('Caption gagal dibuat. Silakan coba lagi.');
+    } finally {
+      if (version === revision.current) setGenerating(false);
+    }
+  }
 
   const [errors, setErrors] = useState<{
     title?: string;
@@ -99,6 +157,7 @@ export default function ScheduleForm({
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const video = file ? file.type === "video/mp4" : /\.mp4$/i.test(existingImage ?? "");
   const photo = objectUrl ?? existingImage;
 
   const limit = PLATFORM_LIMIT[previewPlatform];
@@ -110,7 +169,7 @@ export default function ScheduleForm({
   const initialPlatforms =
     initial?.platforms && initial.platforms.length > 0
       ? initial.platforms
-      : ['Instagram', 'TikTok', 'Twitter'];
+      : ['Instagram', 'TikTok', 'Facebook'];
 
   const dirty =
     title !== (initial?.title ?? '') ||
@@ -132,17 +191,44 @@ export default function ScheduleForm({
     setErrors((p) => ({ ...p, when: undefined }));
   };
 
-  const pickFile = (f: File | undefined) => {
+  const pickFile = async (f: File | undefined) => {
     if (!f) return;
-    if (!isValidImage(f)) {
-      setPhotoError('Gunakan JPG, PNG, atau WebP dengan ukuran maksimal 10 MB.');
+    if (!isValidMedia(f)) {
+      setPhotoError('Gunakan JPG, PNG, WebP, atau MP4 dengan ukuran maksimal 10 MB.');
       return;
     }
     setPhotoError('');
+    resetImage();
+    const version = revision.current;
+    setExistingImage(null);
     setFile(f);
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append('file', f);
+      const controller = new AbortController();
+      imageRequest.current = controller;
+      const res = await fetch('/api/uploads/schedule', { method: 'POST', body, signal: controller.signal });
+      const data = await res.json().catch(() => null);
+      if (version !== revision.current) return;
+      if (!res.ok || typeof data?.url !== 'string' || typeof data?.imageRef !== 'string') {
+        const message = res.status === 413
+          ? 'Server menolak ukuran berkas. Coba gunakan media yang lebih kecil.'
+          : `Layanan unggah mengirim respons yang tidak sesuai (HTTP ${res.status}). Periksa apakah server SIMANTEN dapat dibuka, lalu coba lagi.`;
+        setPhotoError(typeof data?.error === 'string' ? data.error : message);
+        return;
+      }
+      setExistingImage(data.url);
+      setImageRef(data.imageRef);
+    } catch {
+      if (version === revision.current) setPhotoError('Koneksi gagal. Coba unggah kembali media.');
+    } finally {
+      if (version === revision.current) setUploading(false);
+    }
   };
 
   const removePhoto = () => {
+    resetImage();
     setFile(null);
     setExistingImage(null);
     setPhotoError('');
@@ -187,7 +273,7 @@ export default function ScheduleForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || generating || uploading || (file && !imageRef)) return;
 
     const next: { title?: string; when?: string; platforms?: string } = {};
     if (!title.trim()) next.title = 'Judul konten wajib diisi.';
@@ -205,26 +291,6 @@ export default function ScheduleForm({
     setServerError(null);
 
     try {
-      let imageUrl: string | null = existingImage;
-
-      if (file) {
-        const fd = new FormData();
-        fd.append('file', file);
-
-        const up = await fetch('/api/uploads/schedule', {
-          method: 'POST',
-          body: fd,
-        });
-        const upData = await up.json().catch(() => ({}));
-
-        if (!up.ok || !upData.success) {
-          setServerError(upData.error || 'Gagal mengupload foto. Coba lagi.');
-          setSaving(false);
-          return;
-        }
-        imageUrl = upData.url;
-      }
-
       const res = await fetch('/api/schedules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -233,8 +299,11 @@ export default function ScheduleForm({
           caption: caption.trim(),
           status: 'scheduled',
           scheduled_for: new Date(`${date}T${time}`).toISOString(),
-          image_url: imageUrl,
+          image_url: existingImage,
           platforms: selectedPlatforms,
+          tiktokMediaRef: autoTikTok && video && selectedPlatforms.includes('TikTok') ? imageRef : undefined,
+          facebookMediaRef: autoFacebook && selectedPlatforms.includes('Facebook') ? imageRef : undefined,
+          instagramImageRef: autoInstagram && selectedPlatforms.includes('Instagram') ? imageRef : undefined,
         }),
       });
 
@@ -277,7 +346,8 @@ export default function ScheduleForm({
             </div>
             <button
               type="button"
-              onClick={requestClose}
+              onClick={onClose}
+              disabled={saving}
               aria-label="Tutup"
               className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:bg-bg hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
@@ -425,6 +495,7 @@ export default function ScheduleForm({
                 </div>
                 <textarea
                   id="sch-caption"
+                  ref={captionInput}
                   value={caption}
                   rows={7}
                   onChange={(e) => setCaption(e.target.value)}
@@ -436,6 +507,17 @@ export default function ScheduleForm({
                   placeholder="Tulis caption di sini…"
                   className={`${fieldClass(false)} resize-y leading-relaxed`}
                 />
+                <button type="button" className={chip + ' disabled:opacity-50'} disabled={video || !imageRef || uploading || generating || saving} onClick={generate}>
+                  {generating ? 'Sedang membuat caption…' : 'Buat Caption dari Gambar'}
+                </button>
+                <div aria-live="polite" className="mt-2 space-y-2 text-sm">
+                  {captionError && <p className="text-danger">{captionError}</p>}
+                  {notes && <p>Catatan untuk petugas: {notes}</p>}
+                  {draft && <div className="rounded-xl border border-line p-3">
+                    <p className="whitespace-pre-wrap">{draft}</p>
+                    <button type="button" className={chip} disabled={saving || generating} onClick={() => { setCaption(draft); setDraft(''); }}>Gunakan Caption Ini</button>
+                  </div>}
+                </div>
                 <p
                   className={`mt-1.5 text-xs tabular-nums ${
                     over ? 'text-danger' : 'text-muted'
@@ -458,9 +540,11 @@ export default function ScheduleForm({
               {/* Foto */}
               <div>
                 <p className="mb-1.5 text-sm font-medium text-ink">
-                  Foto konten <span className="font-normal text-muted">(opsional)</span>
+                  Foto atau video <span className="font-normal text-muted">(opsional)</span>
                 </p>
 
+                {uploading && <p role="status">Mengunggah media…</p>}
+                {file && !uploading && !imageRef && <button type="button" className={chip} onClick={() => pickFile(file)}>Coba unggah lagi</button>}
                 {photoError && (
                   <p role="alert" className="mb-2 text-xs text-danger">
                     {photoError}
@@ -469,14 +553,14 @@ export default function ScheduleForm({
 
                 {photo ? (
                   <div className="flex items-center gap-3 rounded-xl border border-line p-3">
-                    <img
+                    <ScheduleMedia video={video}
                       src={photo}
-                      alt="Foto konten"
+                      alt={video ? "Video konten" : "Foto konten"}
                       className="h-16 w-16 shrink-0 rounded-lg border border-line object-cover"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink">
-                        {file?.name ?? 'Foto dari jadwal sebelumnya'}
+                        {file?.name ?? 'Media dari jadwal sebelumnya'}
                       </p>
                       <p className="text-xs text-muted">
                         {file
@@ -488,7 +572,7 @@ export default function ScheduleForm({
                       Ganti
                       <input
                         type="file"
-                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,video/mp4,.mp4"
                         className="sr-only"
                         onChange={(e) => {
                           pickFile(e.target.files?.[0]);
@@ -520,13 +604,13 @@ export default function ScheduleForm({
                   >
                     <i className="ti ti-photo-up text-2xl text-accent" aria-hidden="true" />
                     <p className="text-sm text-ink-soft">
-                      Tarik foto ke sini atau{' '}
+                      Tarik foto atau video ke sini atau{' '}
                       <span className="font-medium text-accent">pilih file</span>
                     </p>
-                    <p className="text-xs text-muted">JPG, PNG, WebP · maks. 10 MB</p>
+                    <p className="text-xs text-muted">JPG, PNG, WebP, MP4 · maks. 10 MB</p>
                     <input
                       type="file"
-                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,video/mp4,.mp4"
                       className="sr-only"
                       onChange={(e) => {
                         pickFile(e.target.files?.[0]);
@@ -595,6 +679,25 @@ export default function ScheduleForm({
                   })}
                 </div>
 
+                {selectedPlatforms.includes('Instagram') && (
+                  <label className="mt-3 flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" checked={autoInstagram} disabled={!imageRef}
+                      onChange={e => setAutoInstagram(e.target.checked)} />
+                    {video ? 'Terbitkan video sebagai Instagram Reel' : 'Terbitkan foto ke Instagram'} otomatis saat jadwal tayang
+                  </label>
+                )}
+                {video && selectedPlatforms.includes('TikTok') && (
+                  <label className="mt-3 flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" checked={autoTikTok} disabled={!imageRef} onChange={e=>setAutoTikTok(e.target.checked)} />
+                    Kirim video sebagai draf saat jadwal tiba. Buka notifikasi TikTok untuk mengisi caption, memilih visibilitas, dan menekan Posting.
+                  </label>
+                )}
+                {selectedPlatforms.includes('Facebook') && (
+                  <label className="mt-3 flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" checked={autoFacebook} disabled={!imageRef} onChange={e => setAutoFacebook(e.target.checked)} />
+                    Terbitkan otomatis ke Facebook Page
+                  </label>
+                )}
                 {errors.platforms && (
                   <p className="mt-1.5 text-xs text-danger">
                     {errors.platforms}
@@ -647,6 +750,7 @@ export default function ScheduleForm({
                 title={title}
                 caption={caption}
                 photo={photo}
+                video={video}
                 availablePlatforms={
                   selectedPlatforms.length > 0 ? selectedPlatforms : undefined
                 }
@@ -688,7 +792,7 @@ export default function ScheduleForm({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || generating || uploading || Boolean(file && !imageRef)}
                   className="inline-flex min-w-36 cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   {saving && (

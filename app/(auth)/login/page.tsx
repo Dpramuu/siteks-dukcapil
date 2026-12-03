@@ -75,6 +75,7 @@ const CORNERS = [
 ];
 
 export default function LoginPage() {
+  const [remember, setRemember] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -184,6 +185,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           email: email.trim(),
           password,
+          remember,
         }),
       });
 
@@ -368,6 +370,7 @@ export default function LoginPage() {
               }
             />
 
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Ingat saya selama 7 hari</label>
             <div data-auth-in className="mt-2">
               <Magnetic strength={0.12} className="block">
                 <button

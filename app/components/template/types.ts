@@ -1,5 +1,5 @@
 // // ── Types ──
-// export type Platform = 'Instagram' | 'TikTok' | 'Twitter';
+// export type Platform = 'Instagram' | 'TikTok' | 'Twitter' | 'Facebook';
 // export type FilterType = 'all' | Platform;
 
 // export type Schedule = {
@@ -59,7 +59,7 @@
 // ];
 
 // ── Platform ──
-export type Platform = 'Instagram' | 'TikTok' | 'Twitter';
+export type Platform = 'Instagram' | 'TikTok' | 'Twitter' | 'Facebook';
 
 // ── Schedule ──
 export type ScheduleStatus = 'draft' | 'scheduled' | 'published';
@@ -109,6 +109,7 @@ export type TemplateUpdate = Partial<TemplateInsert>;
 export const PLATFORM_STYLE: Record<Platform, { color: string; bg: string; tc: string }> = {
   Instagram: { color: '#185FA5', bg: '#E6F1FB', tc: '#185FA5' },
   TikTok:    { color: '#D4537E', bg: '#FBEAF0', tc: '#993556' },
+  Facebook: { color: '#1877f2', bg: '#e7f2ff', tc: '#145495' },
   Twitter:   { color: '#1D9E75', bg: '#E1F5EE', tc: '#0F6E56' },
 };
 

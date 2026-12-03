@@ -2,13 +2,18 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { randomUUID } from "crypto";
 
+import { jwtVerify } from "jose";
+import type { PoolConnection } from "mysql2/promise";
+import { readTikTok } from '@/lib/tiktok';
+import { getFacebookPageId } from "@/lib/facebook";
+import { getInstagramAccountId } from "@/lib/instagram";
 import { pool } from "@/lib/db";
 
 import { getSessionUserId } from "@/lib/auth";
 
 import type { Platform, ScheduleInsert } from "@/app/components/schedules/types";
 
-const PLATFORMS = ["Instagram", "TikTok", "Twitter"] as const;
+const PLATFORMS = ["Instagram", "TikTok", "Facebook"] as const;
 
 // Konversi ISO date menjadi format MySQL DATETIME
 function toMySQLDateTime(value: string | null | undefined): string | null {
@@ -34,6 +39,7 @@ function toMySQLDateTime(value: string | null | undefined): string | null {
 
 // POST /api/schedules
 export async function POST(request: NextRequest) {
+  let connection: PoolConnection | undefined;
   try {
     // =====================================================
     // 1. Ambil user dari session lokal
@@ -71,7 +77,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const imageUrl = (body as any).image_url;
+    const imageUrl = body.image_url;
     if (imageUrl !== undefined && imageUrl !== null) {
       if (typeof imageUrl !== "string") {
         return NextResponse.json(
@@ -103,32 +109,6 @@ export async function POST(request: NextRequest) {
     // 6. Insert schedule ke MySQL
     // =====================================================
 
-    await pool.execute(
-      `
-      INSERT INTO schedules (
-        id,
-        user_id,
-        template_id,
-        title,
-        caption,
-        image_url,
-        status,
-        scheduled_for
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      [
-        scheduleId,
-        userId,
-        body.template_id ?? null,
-        body.title.trim(),
-        body.caption?.trim() || null,
-        imageUrl ?? null,
-        body.status ?? "scheduled",
-        scheduledFor,
-      ],
-    );
-
     // =====================================================
     // 7. Insert platform yang dipilih
     // =====================================================
@@ -157,8 +137,64 @@ export async function POST(request: NextRequest) {
       platformsToInsert = Array.from(new Set(filtered));
     }
 
+    const accounts = new Map<Platform, string>();
+    for (const platform of ["Instagram", "Facebook", "TikTok"] as const) {
+      const reference = platform === "Instagram" ? body.instagramImageRef : platform === "Facebook" ? body.facebookMediaRef : body.tiktokMediaRef;
+      if (reference === undefined) continue;
+      if (!scheduledFor || body.status === "draft" || body.status === "published" || !platformsToInsert.includes(platform))
+        return NextResponse.json({ error: `Pilih ${platform} dan tentukan waktu tayang.` }, { status: 400 });
+      try {
+        if (!process.env.AUTH_SECRET) throw new Error();
+        const { payload } = await jwtVerify(reference, new TextEncoder().encode(process.env.AUTH_SECRET),
+          { algorithms: ["HS256"], audience: platform === "TikTok" ? "schedule-video" : ["schedule-caption", "schedule-video"], subject: userId });
+        if (!imageUrl || payload.url !== imageUrl) throw new Error();
+      } catch {
+        return NextResponse.json({ error: "Unggah kembali media untuk publikasi otomatis." }, { status: 400 });
+      }
+      try {
+        if (platform === "TikTok") {
+          const session = await readTikTok(userId);
+          if (typeof session.account !== "string" || session.scope !== "video.upload")
+            return NextResponse.json({error:"Hubungkan kembali akun melalui menu Akun TikTok sebelum menjadwalkan."},{status:409});
+          accounts.set(platform,session.account);
+          continue;
+        }
+        accounts.set(platform, await (platform === "Instagram" ? getInstagramAccountId() : getFacebookPageId()));
+      } catch {
+        return NextResponse.json({ error: `Akun ${platform} gagal diakses. Periksa koneksi dan access token server.` }, { status: 503 });
+      }
+    }
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    await connection.execute(
+      `
+      INSERT INTO schedules (
+        id,
+        user_id,
+        template_id,
+        title,
+        caption,
+        image_url,
+        status,
+        scheduled_for
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        scheduleId,
+        userId,
+        body.template_id ?? null,
+        body.title.trim(),
+        body.caption?.trim() || null,
+        imageUrl ?? null,
+        body.status ?? "scheduled",
+        scheduledFor,
+      ],
+    );
+
     for (const platform of platformsToInsert) {
-      await pool.execute(
+      const platformId = randomUUID();
+      await connection.execute(
         `
         INSERT INTO schedule_platforms (
           id,
@@ -169,9 +205,16 @@ export async function POST(request: NextRequest) {
         )
         VALUES (?, ?, ?, ?, ?)
         `,
-        [randomUUID(), scheduleId, platform, false, null],
+        [platformId, scheduleId, platform, false, null],
       );
+      const account = accounts.get(platform);
+      if (account) {
+        await connection.execute("INSERT INTO instagram_publications (platform_id, account_id, state) VALUES (?, ?, ?)", [platformId, account, platform === "TikTok" ? "draft_queued" : "queued"]);
+      }
     }
+    await connection.commit();
+    connection.release();
+    connection = undefined;
 
     // =====================================================
     // 8. Ambil schedule yang baru dibuat
@@ -251,7 +294,11 @@ export async function POST(request: NextRequest) {
       status: 201,
     });
   } catch (error) {
-    console.error("SCHEDULE CREATE ERROR:", error);
+    if (connection) {
+      try { await connection.rollback(); } finally { connection.release(); }
+    }
+    if (error && typeof error === "object" && "code" in error && error.code === "ER_NO_SUCH_TABLE")
+      return NextResponse.json({ error: "Tabel jadwal belum lengkap. Jalankan penyiapan database Instagram." }, { status: 503 });
 
     return NextResponse.json(
       {

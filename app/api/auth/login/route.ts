@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     await createSession(user.id, {
       username: user.username,
       email: user.email,
-    });
+    }, body.remember !== false);
 
     return NextResponse.json({
       success: true,

@@ -39,6 +39,7 @@ type Props = {
 const PLATFORM_ICON: Record<Platform, string> = {
   Instagram: 'ti-brand-instagram',
   TikTok: 'ti-brand-tiktok',
+  Facebook: 'ti-brand-facebook',
   Twitter: 'ti-brand-x',
 };
 
@@ -112,7 +113,7 @@ export default function DashboardPage({
     {
       label: 'Terbit',
       value: stats.terbit,
-      sub: `${publishedPct}% · diunggah ke semua platform`,
+      sub: `${publishedPct}% · platform tujuan terunggah`,
       icon: 'ti-circle-check',
       danger: false,
       progress: publishedPct,
@@ -544,7 +545,7 @@ export default function DashboardPage({
             </dd>
           </div>
           <div>
-            <dt className="text-[11px] text-muted">Selesai</dt>
+            <dt className="text-[11px] text-muted">Terbit</dt>
             <dd className="text-lg font-semibold tabular-nums text-ink">
               {donePct}%
             </dd>
@@ -613,7 +614,7 @@ export default function DashboardPage({
                     <div
                       key={i}
                       tabIndex={0}
-                      aria-label={`${MONTHS[i]} ${year}: ${total} jadwal. ${b.done} selesai, ${b.pending} terjadwal, ${b.overdue} terlewat.`}
+                      aria-label={`${MONTHS[i]} ${year}: ${total} jadwal. ${b.done} terbit, ${b.pending} terjadwal, ${b.overdue} terlewat.`}
                       className="group relative flex h-full flex-1 flex-col items-center justify-end outline-none"
                     >
                       {/* Tooltip */}
@@ -626,13 +627,13 @@ export default function DashboardPage({
                           <span className="font-semibold">
                             {MONTHS[i]} {year} · {total}
                           </span>
-                          {b.done > 0 && <span>Selesai: {b.done}</span>}
+                          {b.done > 0 && <span>Terbit: {b.done}</span>}
                           {b.pending > 0 && <span>Terjadwal: {b.pending}</span>}
                           {b.overdue > 0 && <span>Terlewat: {b.overdue}</span>}
                         </div>
                       )}
 
-                      {/* Bar bertumpuk: selesai (bawah) → terjadwal → terlewat (atas) */}
+                      {/* Bar bertumpuk: terbit (bawah) → terjadwal → terlewat (atas) */}
                       <div
                         className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-md transition-[height,opacity] duration-700 ease-out group-hover:opacity-80 group-focus-visible:opacity-80"
                         style={{
@@ -695,7 +696,7 @@ export default function DashboardPage({
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-ink" />
-            Selesai (semua platform)
+            Terbit (platform terpilih)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-accent" />

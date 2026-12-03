@@ -18,7 +18,6 @@ const ICONS = [
   { src: '/instagram.png', alt: 'Instagram', top: '12%', left: '80%', size: 84 },
   { src: '/tiktok.png', alt: 'TikTok', top: '18%', left: '8%', size: 76 },
   { src: '/facebook.png', alt: 'Facebook', top: '58%', left: '5%', size: 78 },
-  { src: '/twitter.png', alt: 'X', top: '36%', left: '91%', size: 72 },
 ];
 
 /* Elemen di dalam hero yang boleh dibentur ikon ditandai dengan atribut:

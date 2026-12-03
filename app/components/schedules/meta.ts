@@ -3,12 +3,14 @@ import type { Platform, Schedule } from './types';
 export const PLATFORM_ICON: Record<Platform, string> = {
   Instagram: 'ti-brand-instagram',
   TikTok: 'ti-brand-tiktok',
+  Facebook: 'ti-brand-facebook',
   Twitter: 'ti-brand-x',
 };
 
 export const PLATFORM_LIMIT: Record<Platform, number> = {
   Instagram: 2200,
   TikTok: 2200,
+  Facebook: 63206,
   Twitter: 280,
 };
 

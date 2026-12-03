@@ -23,7 +23,7 @@ export default function TemplateModal({ templates, onSelect, onClose }: Props) {
 
   const list = templates.filter(
     (t) =>
-      (filter === 'all' || t.platform === filter) &&
+      PLATFORMS.includes(t.platform) && (filter === 'all' || t.platform === filter) &&
       (!q ||
         t.name.toLowerCase().includes(q) ||
         t.content.toLowerCase().includes(q)),

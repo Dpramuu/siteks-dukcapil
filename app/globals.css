@@ -79,8 +79,7 @@
    STATE AWAL UNTUK SCROLL / FADE ANIMATION
 ============================================================ */
 [data-reveal],
-[data-reveal-group] > *,
-[data-auth-in] {
+[data-reveal-group] > * {
   opacity: 0;
   will-change: transform, opacity;
 }

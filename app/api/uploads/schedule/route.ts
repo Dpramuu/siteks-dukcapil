@@ -1,107 +1,37 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { randomUUID } from "crypto";
-import { promises as fs } from "fs";
-import path from "path";
+import { randomUUID } from "node:crypto";
+import { v2 as cloudinary } from "cloudinary";
+import { SignJWT } from "jose";
+import { getSessionUserId } from "@/lib/auth";
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+export async function POST(req: Request) {
+  const user = await getSessionUserId();
+  if (!user) return Response.json({ error: "Silakan masuk kembali." }, { status: 401 });
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, AUTH_SECRET } = process.env;
+  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET || !AUTH_SECRET)
+    return Response.json({ error: "Konfigurasi upload belum lengkap." }, { status: 503 });
 
-const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-export async function POST(req: NextRequest) {
   try {
-    const formData = await req.formData();
-    const file = formData.get("file") as File | null;
+    const file = (await req.formData()).get("file");
+    const video = file instanceof File && file.type === "video/mp4";
+    if (!(file instanceof File) || !["image/jpeg", "image/png", "image/webp", "video/mp4"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)
+      return Response.json({ error: "Gunakan JPG, PNG, WebP, atau MP4 hingga 10 MB." }, { status: 400 });
 
-    // ==========================================
-    // 1. Validasi file
-    // ==========================================
-
-    if (!file) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "File tidak ditemukan.",
-        },
-        { status: 400 },
-      );
-    }
-
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Format file tidak didukung. Gunakan JPG, PNG, atau WebP.",
-        },
-        { status: 400 },
-      );
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Ukuran file melebihi batas maksimal 10 MB.",
-        },
-        { status: 400 },
-      );
-    }
-
-    // ==========================================
-    // 2. Buat nama file unik
-    // ==========================================
-
-    const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-
-    const filename = `${randomUUID()}.${extension}`;
-
-    // ==========================================
-    // 3. File → Buffer
-    // ==========================================
-
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    // ==========================================
-    // 4. Simpan file secara lokal
-    // ==========================================
-
-    const uploadDir = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "schedules",
-    );
-
-    await fs.mkdir(uploadDir, { recursive: true });
-
-    const filePath = path.join(uploadDir, filename);
-
-    await fs.writeFile(filePath, buffer);
-
-    // ==========================================
-    // 5. URL publik
-    // ==========================================
-
-    const localUrl = `/uploads/schedules/${filename}`;
-
-    // ==========================================
-    // 6. Response
-    // ==========================================
-
-    return NextResponse.json({
-      success: true,
-      url: localUrl,
-      filename,
+    cloudinary.config({ cloud_name: CLOUDINARY_CLOUD_NAME, api_key: CLOUDINARY_API_KEY, api_secret: CLOUDINARY_API_SECRET });
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const url = await new Promise<string>((resolve, reject) => {
+      cloudinary.uploader.upload_stream({
+        public_id: `simanten/schedules/${randomUUID()}`,
+        resource_type: video ? "video" : "image", allowed_formats: video ? ["mp4"] : ["jpg", "jpeg", "png", "webp"], overwrite: false,
+      }, (error, result) => {
+        if (error || !result) reject(new Error("Upload gagal"));
+        else resolve(result.secure_url);
+      }).end(bytes);
     });
-  } catch (error) {
-    console.error("Error uploading schedule photo:", error);
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Terjadi kesalahan pada server saat mengunggah file.",
-      },
-      { status: 500 },
-    );
+    const imageRef = await new SignJWT({ url }).setProtectedHeader({ alg: "HS256" })
+      .setAudience(video ? "schedule-video" : "schedule-caption").setSubject(user)
+      .sign(new TextEncoder().encode(AUTH_SECRET));
+    return Response.json({ success: true, url, imageRef });
+  } catch {
+    return Response.json({ error: "Media gagal diunggah. Silakan coba lagi." }, { status: 502 });
   }
 }

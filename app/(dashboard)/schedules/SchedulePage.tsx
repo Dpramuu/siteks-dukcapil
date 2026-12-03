@@ -6,6 +6,7 @@ import Dialog from '@/app/components/ui/Dialog';
 import Calendar from '@/app/components/schedules/calendar';
 import DayPanel from '@/app/components/schedules/dayPanel';
 import LivePreview from '@/app/components/schedules/livePreview';
+import PublicationExport from '@/app/components/schedules/PublicationExport';
 import ScheduleForm, {
   type ComposerInitial,
 } from '@/app/components/schedules/scheduleForm';
@@ -70,6 +71,56 @@ export default function SchedulePage({
   );
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const checklistRevision = useRef(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    let fetching = false;
+    async function syncStatus() {
+      if (document.hidden || fetching) return;
+      fetching = true;
+      const revision = checklistRevision.current;
+      try {
+        const response = await fetch('/api/schedules/status', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) return;
+        const rows: { id: string; status: Schedule['status']; delivery_state: string | null; is_uploaded: number; uploaded_at: string | null }[] = await response.json();
+        if (controller.signal.aborted || revision !== checklistRevision.current) return;
+        const byId = new Map(rows.map(row => [row.id, row]));
+        setSchedules(previous => {
+          let changed = false;
+          const next = previous.map(schedule => {
+            let status = schedule.status;
+            let updated = false;
+            const platforms = schedule.schedule_platforms?.map(platform => {
+              const row = byId.get(platform.id);
+              if (!row) return platform;
+              status = row.status;
+              const uploaded = Boolean(row.is_uploaded);
+              const timestamp = platform.uploaded_at instanceof Date ? platform.uploaded_at.toISOString() : platform.uploaded_at;
+              if (uploaded === Boolean(platform.is_uploaded) && row.uploaded_at === timestamp && platform.delivery_state === row.delivery_state) return platform;
+              updated = true;
+              return { ...platform, delivery_state: row.delivery_state, is_uploaded: uploaded, uploaded_at: row.uploaded_at };
+            });
+            if (!updated && status === schedule.status) return schedule;
+            changed = true;
+            return { ...schedule, status, schedule_platforms: platforms };
+          });
+          return changed ? next : previous;
+        });
+      } catch {
+        // Pertahankan checklist terakhir saat koneksi terputus. Interval berikutnya mencoba lagi.
+      } finally {
+        fetching = false;
+      }
+    }
+    const timer = window.setInterval(syncStatus, 5000);
+    document.addEventListener('visibilitychange', syncStatus);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncStatus);
+    };
+  }, []);
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
     setToast({ text, kind });
@@ -139,7 +190,7 @@ export default function SchedulePage({
         imageUrl: s.image_url ?? null,
         date: selectedDate,
         time: timeOf(s.scheduled_for),
-        platforms: s.schedule_platforms?.map((sp) => sp.platform),
+        platforms: s.schedule_platforms?.map((sp) => sp.platform).filter(p => p !== 'Twitter'),
       },
     });
 
@@ -173,6 +224,7 @@ export default function SchedulePage({
         status,
       }: { platform: SchedulePlatform; status: string } = await res.json();
 
+      checklistRevision.current++;
       setSchedules((prev) =>
         prev.map((s) =>
           s.id !== scheduleId
@@ -260,6 +312,9 @@ export default function SchedulePage({
           </p>
         </div>
 
+        <div className="flex flex-wrap gap-2">
+          <a className="rounded-xl border border-line px-4 py-2 text-sm" href="/tiktok">Akun TikTok</a>
+          <PublicationExport />
         <button
           type="button"
           onClick={openCreate}
@@ -268,6 +323,7 @@ export default function SchedulePage({
           <i className="ti ti-plus text-base" aria-hidden="true" />
           Jadwal baru
         </button>
+        </div>
       </header>
 
       {/* Filter status */}

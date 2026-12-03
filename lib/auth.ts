@@ -14,7 +14,8 @@ export type SessionUser = {
 
 export async function createSession(
   userId: string,
-  extra?: { username?: string; email?: string }
+  extra?: { username?: string; email?: string },
+  remember = true
 ) {
   const payload: Record<string, any> = { userId };
   if (extra?.username) payload.username = extra.username;
@@ -23,7 +24,7 @@ export async function createSession(
   const token = await new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(remember ? "7d" : "12h")
     .sign(secret);
 
   const cookieStore = await cookies();
@@ -33,7 +34,7 @@ export async function createSession(
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 7,
+    ...(remember ? { maxAge: 60 * 60 * 24 * 7 } : {}),
   });
 }
 
@@ -99,6 +100,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 export async function destroySession() {
   const cookieStore = await cookies();
 
+  cookieStore.delete("simanten_tt");
   cookieStore.set(COOKIE_NAME, "", {
     httpOnly: true,
     expires: new Date(0),

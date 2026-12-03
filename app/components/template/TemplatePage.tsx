@@ -86,6 +86,7 @@ export default function TemplatePage({ initialTemplates }: Props) {
       all: templates.length,
       Instagram: 0,
       TikTok: 0,
+      Facebook: 0,
       Twitter: 0,
     };
     for (const t of templates) base[t.platform]++;

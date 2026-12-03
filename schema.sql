@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS templates (
     platform ENUM(
         'Instagram',
         'TikTok',
-        'Twitter'
+        'Twitter',
+        'Facebook'
     ) NOT NULL DEFAULT 'Instagram',
 
     PRIMARY KEY (id),
@@ -116,7 +117,8 @@ CREATE TABLE IF NOT EXISTS schedule_platforms (
     platform ENUM(
         'Instagram',
         'TikTok',
-        'Twitter'
+        'Twitter',
+        'Facebook'
     ) NOT NULL,
 
     is_uploaded BOOLEAN NOT NULL DEFAULT FALSE,

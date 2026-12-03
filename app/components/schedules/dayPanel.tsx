@@ -1,7 +1,7 @@
 'use client';
 
+import ScheduleMedia from './ScheduleMedia';
 import {
-  PLATFORMS,
   type Schedule,
   type SchedulePlatform,
 } from './types';
@@ -122,7 +122,7 @@ export default function DayPanel({
                   </div>
 
                   {s.image_url && (
-                    <img
+                    <ScheduleMedia
                       src={s.image_url}
                       alt=""
                       className="h-12 w-12 shrink-0 rounded-lg border border-line object-cover"
@@ -171,12 +171,8 @@ export default function DayPanel({
                       : 'grid-cols-3'
                   }`}
                 >
-                  {PLATFORMS.map((p) => {
-                    const sp = s.schedule_platforms?.find(
-                      (x) => x.platform === p,
-                    );
-                    if (!sp) return null;
-
+                  {s.schedule_platforms?.map((sp) => {
+                    const p = sp.platform;
                     const busy = togglingId === sp.id;
 
                     return (
@@ -206,7 +202,7 @@ export default function DayPanel({
                           aria-hidden="true"
                         />
                         <span className="truncate">
-                          {p === 'Twitter' ? 'X' : p}
+                          {p === 'Twitter' ? 'X' : p}{p === 'TikTok' && !sp.is_uploaded && sp.delivery_state === 'draft_sent' && ' · Draf terkirim'}
                         </span>
                       </button>
                     );

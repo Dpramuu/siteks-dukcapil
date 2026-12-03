@@ -1,6 +1,6 @@
 // ── Platform ──
 
-export type Platform = "Instagram" | "TikTok" | "Twitter";
+export type Platform = "Instagram" | "TikTok" | "Twitter" | "Facebook";
 
 export type FilterType = "all" | Platform;
 
@@ -10,6 +10,7 @@ export type SchedulePlatform = {
   id: string;
   schedule_id: string;
   platform: Platform;
+  delivery_state?: string | null;
   is_uploaded: boolean;
   uploaded_at: string | Date | null;
   created_at: string | Date;
@@ -47,6 +48,9 @@ export type Schedule = {
 // ── Schedule Insert ──
 
 export type ScheduleInsert = {
+  tiktokMediaRef?: string;
+  facebookMediaRef?: string;
+  instagramImageRef?: string;
   template_id?: string | null;
 
   title: string;
@@ -106,6 +110,7 @@ export const PLATFORM_STYLE: Record<
     tc: "#993556",
   },
 
+  Facebook: { color: '#1877f2', bg: '#e7f2ff', tc: '#145495' },
   Twitter: {
     color: "#1D9E75",
     bg: "#E1F5EE",
@@ -142,7 +147,7 @@ export const STATUS_STYLE: Record<
 
 // ── Platform List ──
 
-export const PLATFORMS: Platform[] = ["Instagram", "TikTok", "Twitter"];
+export const PLATFORMS: Platform[] = ["Instagram", "TikTok", "Facebook"];
 
 // ── Month Names ──
 
