@@ -21,6 +21,9 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
+  icons: {
+    icon: { url: "/logo_simanten.png", type: "image/png", sizes: "160x160" },
+  },
   title: {
     default: "SIMANTEN - Sistem Informasi Manajemen & Penjadwalan Konten",
     template: "%s | SIMANTEN",
