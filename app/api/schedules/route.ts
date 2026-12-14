@@ -3,9 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomUUID } from "crypto";
 
 import { jwtVerify } from "jose";
-import type { PoolConnection } from "mysql2/promise";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { readTikTok } from '@/lib/tiktok';
-import { getFacebookPageId } from "@/lib/facebook";
+import { BufferError, getBufferTikTokChannel } from '@/lib/buffer-tiktok';
+import { FacebookAccessError, getFacebookPageId } from "@/lib/facebook";
 import { getInstagramAccountId } from "@/lib/instagram";
 import { pool } from "@/lib/db";
 
@@ -137,6 +138,8 @@ export async function POST(request: NextRequest) {
       platformsToInsert = Array.from(new Set(filtered));
     }
 
+    if (body.tiktokMode !== undefined && (!['draft', 'buffer'].includes(body.tiktokMode) || !body.tiktokMediaRef))
+      return NextResponse.json({ error: "Pilih cara publikasi TikTok dan unggah ulang video." }, { status: 400 });
     const accounts = new Map<Platform, string>();
     for (const platform of ["Instagram", "Facebook", "TikTok"] as const) {
       const reference = platform === "Instagram" ? body.instagramImageRef : platform === "Facebook" ? body.facebookMediaRef : body.tiktokMediaRef;
@@ -153,6 +156,13 @@ export async function POST(request: NextRequest) {
       }
       try {
         if (platform === "TikTok") {
+          if (body.tiktokMode === "buffer") {
+            if ((body.caption?.trim().length ?? 0) > 2200)
+              return NextResponse.json({ error: "Caption video TikTok maksimal 2.200 karakter." }, { status: 400 });
+            const channel = await getBufferTikTokChannel();
+            accounts.set(platform, 'buffer:' + channel.id);
+            continue;
+          }
           const session = await readTikTok(userId);
           if (typeof session.account !== "string" || session.scope !== "video.upload")
             return NextResponse.json({error:"Hubungkan kembali akun melalui menu Akun TikTok sebelum menjadwalkan."},{status:409});
@@ -160,7 +170,9 @@ export async function POST(request: NextRequest) {
           continue;
         }
         accounts.set(platform, await (platform === "Instagram" ? getInstagramAccountId() : getFacebookPageId()));
-      } catch {
+      } catch (error) {
+        if (error instanceof FacebookAccessError || error instanceof BufferError)
+          return NextResponse.json({ error: error.message }, { status: 503 });
         return NextResponse.json({ error: `Akun ${platform} gagal diakses. Periksa koneksi dan access token server.` }, { status: 503 });
       }
     }
@@ -192,6 +204,7 @@ export async function POST(request: NextRequest) {
       ],
     );
 
+    const deliveryStates = new Map<string, string>();
     for (const platform of platformsToInsert) {
       const platformId = randomUUID();
       await connection.execute(
@@ -209,7 +222,9 @@ export async function POST(request: NextRequest) {
       );
       const account = accounts.get(platform);
       if (account) {
-        await connection.execute("INSERT INTO instagram_publications (platform_id, account_id, state) VALUES (?, ?, ?)", [platformId, account, platform === "TikTok" ? "draft_queued" : "queued"]);
+        const state = platform === "TikTok" && body.tiktokMode !== "buffer" ? "draft_queued" : "queued";
+        await connection.execute("INSERT INTO instagram_publications (platform_id, account_id, state) VALUES (?, ?, ?)", [platformId, account, state]);
+        deliveryStates.set(platformId, state);
       }
     }
     await connection.commit();
@@ -220,7 +235,7 @@ export async function POST(request: NextRequest) {
     // 8. Ambil schedule yang baru dibuat
     // =====================================================
 
-    const [scheduleRows] = await pool.execute(
+    const [schedules] = await pool.execute<RowDataPacket[]>(
       `
       SELECT
         id,
@@ -241,8 +256,6 @@ export async function POST(request: NextRequest) {
       [scheduleId, userId],
     );
 
-    const schedules = scheduleRows as any[];
-
     if (schedules.length === 0) {
       return NextResponse.json(
         {
@@ -258,7 +271,7 @@ export async function POST(request: NextRequest) {
     // 9. Ambil semua platform schedule
     // =====================================================
 
-    const [platformRows] = await pool.execute(
+    const [platforms] = await pool.execute<RowDataPacket[]>(
       `
       SELECT
         id,
@@ -275,15 +288,16 @@ export async function POST(request: NextRequest) {
       [scheduleId],
     );
 
-    const platforms = platformRows as any[];
-
     // =====================================================
     // 10. Gabungkan schedule + platform
     // =====================================================
 
     const full = {
       ...schedule,
-      schedule_platforms: platforms,
+      schedule_platforms: platforms.map(platform => ({
+        ...platform,
+        delivery_state: deliveryStates.get(platform.id) ?? null,
+      })),
     };
 
     // =====================================================

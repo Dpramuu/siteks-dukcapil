@@ -1,4 +1,4 @@
-import type { Platform, Schedule } from './types';
+import type { Platform, Schedule, SchedulePlatform } from './types';
 
 export const PLATFORM_ICON: Record<Platform, string> = {
   Instagram: 'ti-brand-instagram',
@@ -70,14 +70,37 @@ export const isPending = (s: Schedule) => {
   return total > 0 ? done < total : s.status === 'scheduled';
 };
 
+// Allow a few one-minute worker cycles for a queued upload to start.
+const queueGraceMs = 3 * 60_000;
+
+export function publicationPhase(
+  platforms: Pick<SchedulePlatform, 'is_uploaded' | 'delivery_state'>[],
+  when: Date,
+  now: Date,
+) {
+  const elapsed = now.getTime() - when.getTime();
+  if (elapsed < 0) return null;
+  const remaining = platforms.filter(p => !p.is_uploaded);
+  if (!remaining.length) return null;
+  const waiting = remaining.every(p =>
+    p.delivery_state === 'publishing' ||
+    (elapsed < queueGraceMs && ['queued', 'draft_queued'].includes(p.delivery_state ?? '')),
+  );
+  if (!waiting) return null;
+  return remaining.some(p => p.delivery_state === 'publishing') ? 'Menunggu konfirmasi' : 'Antre unggah';
+}
+
 export const isOverdue = (s: Schedule, now = new Date()) => {
   if (isDone(s)) return false;
   const d = toDate(s.scheduled_for);
-  return !!d && d.getTime() < now.getTime() && isPending(s);
+  return !!d && d < now && isPending(s) && !publicationPhase(s.schedule_platforms ?? [], d, now);
 };
 
 export const statusOf = (s: Schedule, now = new Date()) => {
   if (isDone(s)) return { label: 'Selesai', className: 'bg-ink text-bg' };
+  const when = toDate(s.scheduled_for);
+  const phase = when && publicationPhase(s.schedule_platforms ?? [], when, now);
+  if (phase) return { label: phase, className: 'bg-accent-soft text-accent' };
   if (isOverdue(s, now))
     return { label: 'Terlewat', className: 'bg-danger/10 text-danger' };
   if (s.status === 'draft')

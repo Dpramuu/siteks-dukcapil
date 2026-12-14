@@ -68,3 +68,12 @@ Server membaca ID akun Instagram dari token. Setiap pengguna SIMANTEN yang login
 4. Saat halaman Schedules terbuka, checklist diperbarui otomatis setiap lima detik dan ketika tab kembali aktif. Jika Meta belum mengonfirmasi permintaan terbit, worker memeriksa status container yang sama pada putaran berikutnya. Lihat terminal worker dan tabel `instagram_publications` untuk diagnosis. Jika status `review` atau `publishing` menetap, periksa feed akun sebelum menjadwalkan ulang agar postingan ganda dapat dihindari.
 
 [Dokumentasi API Instagram dari Meta](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/content-publishing/)
+
+### Publikasi video TikTok lewat Buffer
+
+1. Hubungkan akun TikTok divisi di Buffer. Gunakan akun Buffer yang berhak menerbitkan langsung. Buat API key di [Settings → API](https://publish.buffer.com/settings/api), lalu isi `BUFFER_API_KEY` di `.env.local` server.
+2. Jalankan `npm run instagram:worker -- --buffer-channels` untuk melihat kanal TikTok yang tersedia. Salin baris `BUFFER_TIKTOK_CHANNEL_ID=...` untuk kanal tujuan ke `.env.local`. Semua petugas yang login dapat menjadwalkan video ke kanal ini.
+3. Mulai ulang aplikasi dan worker. Periksa nama kanal di **Akun TikTok**. Pada hosting dengan cron, gunakan `npm run instagram:worker -- --once` setiap menit dari folder aplikasi dengan Node 24 aktif.
+4. Di jadwal baru, unggah MP4 hingga 10 MB, isi caption maksimal 2.200 karakter, pilih TikTok dan **Terbitkan otomatis lewat Buffer**. Periksa pratinjau serta waktu tayang sebelum menyimpan.
+
+Pada pemeriksaan pertama setelah waktu tayang, worker meminta Buffer mengambil MP4 dari Cloudinary dan menerbitkan video beserta caption. SIMANTEN mencentang unggahan setelah Buffer mengembalikan status `sent` untuk publikasi otomatis. Jika konfirmasi pembuatan postingan terputus, periksa Buffer sebelum membuat jadwal lain agar video tidak terbit dua kali. Untuk alur yang memerlukan persetujuan di aplikasi TikTok, pilih **Kirim draf ke TikTok**.

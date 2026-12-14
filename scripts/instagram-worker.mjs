@@ -3,6 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pool } from '../lib/db.ts';
 
 import { publishTikTok } from './publish-tiktok.mjs';
+import { publishBuffer } from './publish-buffer.mjs';
+import { listBufferTikTokChannels } from '../lib/buffer-tiktok.ts';
 import { facebook, getFacebookPageId } from '../lib/facebook.ts';
 import { graph, getInstagramAccountId } from '../lib/instagram.ts';
 
@@ -56,7 +58,11 @@ async function processJob(db, job) {
   }
   let mediaId = null;
   if (job.platform === 'TikTok') {
-    if (!video || !await publishTikTok(db,job,url.href,claimJob)) return;
+    if (!video) return;
+    if (job.account_id.startsWith('buffer:')) {
+      mediaId = await publishBuffer(db, job, url.href, claimJob);
+      if (!mediaId) return;
+    } else if (!await publishTikTok(db,job,url.href,claimJob)) return;
   } else if (job.platform === 'Facebook') {
     mediaId = await publishFacebook(db, job, url.href, video);
     if (!mediaId) return;
@@ -126,7 +132,11 @@ async function tick(account, platform) {
 }
 
 try {
-  if (process.argv.includes('--setup')) {
+  if (process.argv.includes('--buffer-channels')) {
+    const channels = await listBufferTikTokChannels();
+    if (!channels.length) console.log('Hubungkan akun TikTok di Buffer terlebih dahulu.');
+    for (const channel of channels) console.log(channel.name, 'BUFFER_TIKTOK_CHANNEL_ID=' + channel.id);
+  } else if (process.argv.includes('--setup')) {
     await pool.query(await readFile(new URL('./instagram.sql',import.meta.url),'utf8'));
     await pool.query(await readFile(new URL('./tiktok.sql',import.meta.url),'utf8'));
     const [[publicationState]] = await pool.query("SHOW COLUMNS FROM instagram_publications LIKE 'state'");
@@ -145,7 +155,8 @@ try {
     const destinations = [];
     if (process.env.INSTAGRAM_ACCESS_TOKEN?.trim()) destinations.push(['Instagram', getInstagramAccountId]);
     if (process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim()) destinations.push(['Facebook', getFacebookPageId]);
-    if (process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET) destinations.push(['TikTok', async () => null]);
+    if (process.env.BUFFER_API_KEY?.trim() || (process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET))
+      destinations.push(['TikTok', async () => null]);
     if (!destinations.length) throw new Error('Isi token untuk minimal satu platform.');
     const accounts = new Map();
     do {

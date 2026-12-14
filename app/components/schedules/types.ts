@@ -49,6 +49,7 @@ export type Schedule = {
 
 export type ScheduleInsert = {
   tiktokMediaRef?: string;
+  tiktokMode?: 'draft' | 'buffer';
   facebookMediaRef?: string;
   instagramImageRef?: string;
   template_id?: string | null;

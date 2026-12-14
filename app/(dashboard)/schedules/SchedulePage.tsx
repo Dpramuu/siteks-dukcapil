@@ -73,6 +73,7 @@ export default function SchedulePage({
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const checklistRevision = useRef(0);
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const controller = new AbortController();
     let fetching = false;
@@ -85,6 +86,9 @@ export default function SchedulePage({
         if (!response.ok) return;
         const rows: { id: string; status: Schedule['status']; delivery_state: string | null; is_uploaded: number; uploaded_at: string | null }[] = await response.json();
         if (controller.signal.aborted || revision !== checklistRevision.current) return;
+        const currentTime = new Date();
+        setNow(previous => Math.floor(previous.getTime() / 60000) === Math.floor(currentTime.getTime() / 60000)
+          ? previous : currentTime);
         const byId = new Map(rows.map(row => [row.id, row]));
         setSchedules(previous => {
           let changed = false;
@@ -113,6 +117,7 @@ export default function SchedulePage({
         fetching = false;
       }
     }
+    void syncStatus();
     const timer = window.setInterval(syncStatus, 5000);
     document.addEventListener('visibilitychange', syncStatus);
     return () => {
@@ -129,8 +134,6 @@ export default function SchedulePage({
   };
 
   /* ───────── data turunan ───────── */
-
-  const now = new Date();
 
   const monthItems = schedules.filter((s) => {
     const d = toDate(s.scheduled_for);

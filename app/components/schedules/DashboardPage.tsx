@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import {
@@ -17,6 +18,7 @@ export type MonthBucket = {
 
 type UpcomingSchedule = {
   id: string;
+  phase: string | null;
   title: string;
   scheduled_for: string;
   schedule_platforms: { platform: Platform; is_uploaded: boolean }[];
@@ -69,6 +71,21 @@ export default function DashboardPage({
   upcomingSchedules,
 }: Props) {
   const ready = useReady();
+  const router = useRouter();
+  const nextAt = upcomingSchedules[0]?.scheduled_for;
+  useEffect(() => {
+    if (!nextAt) return;
+    const due = Date.parse(nextAt);
+    const refresh = () => {
+      if (!document.hidden && Date.now() >= due) router.refresh();
+    };
+    const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [nextAt, router]);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -99,7 +116,7 @@ export default function DashboardPage({
     {
       label: 'Terjadwal',
       value: stats.terjadwal,
-      sub: 'Menunggu waktu tayang',
+      sub: 'Menunggu tayang atau konfirmasi',
       icon: 'ti-calendar-time',
       danger: false,
     },
@@ -159,7 +176,7 @@ export default function DashboardPage({
   };
 
   const countdown = (iso: string) => {
-    const min = Math.floor((new Date(iso).getTime() - Date.now()) / 60000);
+    const min = Math.floor((new Date(iso).getTime() - now.getTime()) / 60000);
     if (min <= 0) return 'Sekarang';
     if (min < 60) return `${min} menit lagi`;
     const h = Math.floor(min / 60);
@@ -340,9 +357,9 @@ export default function DashboardPage({
                           <p className="truncate text-sm font-medium text-ink">
                             {s.title}
                           </p>
-                          {i === 0 && (
+                          {(s.phase || i === 0) && (
                             <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium text-white">
-                              Berikutnya
+                              {s.phase ?? 'Berikutnya'}
                             </span>
                           )}
                         </div>

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { readSchedulePlatforms } from "@/lib/schedule-platforms";
 import { pool } from "@/lib/db";
 
 import { getSessionUser } from "@/lib/auth";
@@ -71,59 +72,13 @@ export default async function ScheduleRoute() {
   // 3. Ambil hasil query
   // =====================================================
 
-  const schedulesData = scheduleRows[0] as any[];
-
-  const templatesData = templateRows[0] as any[];
-
-  // =====================================================
-  // 4. Ambil schedule_platforms
-  // =====================================================
-
-  let schedulesWithPlatforms = schedulesData;
-
-  if (schedulesData.length > 0) {
-    const scheduleIds = schedulesData.map((schedule) => schedule.id);
-
-    const placeholders = scheduleIds.map(() => "?").join(", ");
-
-    const [platformRows] = await pool.execute(
-      `
-      SELECT
-        id,
-        schedule_id,
-        platform,
-        is_uploaded,
-        uploaded_at,
-        created_at,
-        updated_at
-      FROM schedule_platforms
-      WHERE schedule_id IN (${placeholders})
-      ORDER BY created_at ASC
-      `,
-      scheduleIds,
-    );
-
-    const platforms = platformRows as any[];
-
-    // ===================================================
-    // 5. Gabungkan schedules + schedule_platforms
-    // ===================================================
-
-    schedulesWithPlatforms = schedulesData.map((schedule) => ({
-      ...schedule,
-      schedule_platforms: platforms
-        .filter((platform) => platform.schedule_id === schedule.id)
-        .map((platform) => ({
-          id: platform.id,
-          schedule_id: platform.schedule_id,
-          platform: platform.platform,
-          is_uploaded: Boolean(platform.is_uploaded),
-          uploaded_at: platform.uploaded_at,
-          created_at: platform.created_at,
-          updated_at: platform.updated_at,
-        })),
-    }));
-  }
+  const schedulesData = scheduleRows[0] as Schedule[];
+  const templatesData = templateRows[0] as Template[];
+  const platforms = schedulesData.length ? await readSchedulePlatforms(userId) : [];
+  const schedulesWithPlatforms = schedulesData.map(schedule => ({
+    ...schedule,
+    schedule_platforms: platforms.filter(platform => platform.schedule_id === schedule.id),
+  }));
 
   // =====================================================
   // 6. Tampilkan SchedulePage
@@ -131,8 +86,8 @@ export default async function ScheduleRoute() {
 
   return (
     <SchedulePage
-      initialSchedules={schedulesWithPlatforms as Schedule[]}
-      initialTemplates={templatesData as Template[]}
+      initialSchedules={schedulesWithPlatforms}
+      initialTemplates={templatesData}
       userId={userId}
     />
   );

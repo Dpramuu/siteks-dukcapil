@@ -84,7 +84,7 @@ export default function ScheduleForm({
     imageRequest.current?.abort();
   }, []);
   const captionInput = useRef<HTMLTextAreaElement>(null);
-  const [autoTikTok,setAutoTikTok] = useState(false);
+  const [tiktokMode, setTiktokMode] = useState('manual');
   const [autoFacebook, setAutoFacebook] = useState(false);
   const [autoInstagram, setAutoInstagram] = useState(false);
   const [imageRef, setImageRef] = useState('');
@@ -94,10 +94,13 @@ export default function ScheduleForm({
   const [notes, setNotes] = useState('');
   const [captionError, setCaptionError] = useState('');
 
+  const [usePrompt, setUsePrompt] = useState(false);
+  const [prompt, setPrompt] = useState('');
+
   function resetImage() {
     revision.current++;
     imageRequest.current?.abort();
-    setAutoTikTok(false);
+    setTiktokMode('manual');
     setAutoFacebook(false);
     setAutoInstagram(false);
     setImageRef('');
@@ -109,7 +112,7 @@ export default function ScheduleForm({
   }
 
   async function generate() {
-    if (!imageRef || generating) return;
+    if (!canGenerate || generating || uploading || saving) return;
     const version = revision.current;
     setGenerating(true);
     setCaptionError('');
@@ -119,7 +122,7 @@ export default function ScheduleForm({
       const res = await fetch('/api/captions/generate', {
         signal: controller.signal,
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageRef }),
+        body: JSON.stringify(usePrompt ? { prompt } : { imageRef }),
       });
       const data = await res.json();
       if (version !== revision.current) return;
@@ -146,25 +149,24 @@ export default function ScheduleForm({
   const [tab, setTab] = useState<'form' | 'preview'>('form');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  // URL sementara untuk pratinjau foto yang dipilih
   useEffect(() => {
-    if (!file) {
-      setObjectUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setObjectUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    if (objectUrl) return () => URL.revokeObjectURL(objectUrl);
+  }, [objectUrl]);
 
   const video = file ? file.type === "video/mp4" : /\.mp4$/i.test(existingImage ?? "");
+  const canGenerate = usePrompt ? !!prompt.trim() : !!imageRef && !video;
   const photo = objectUrl ?? existingImage;
 
   const limit = PLATFORM_LIMIT[previewPlatform];
   const over = caption.length > limit;
 
   const when = date && time ? new Date(`${date}T${time}`) : null;
-  const isPast = when !== null && when.getTime() < Date.now();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const isPast = when !== null && when.getTime() < now;
 
   const initialPlatforms =
     initial?.platforms && initial.platforms.length > 0
@@ -202,6 +204,7 @@ export default function ScheduleForm({
     const version = revision.current;
     setExistingImage(null);
     setFile(f);
+    setObjectUrl(URL.createObjectURL(f));
     setUploading(true);
     try {
       const body = new FormData();
@@ -230,6 +233,7 @@ export default function ScheduleForm({
   const removePhoto = () => {
     resetImage();
     setFile(null);
+    setObjectUrl(null);
     setExistingImage(null);
     setPhotoError('');
   };
@@ -252,6 +256,7 @@ export default function ScheduleForm({
   };
 
   const togglePlatform = (p: Platform) => {
+    if (p === 'TikTok') setTiktokMode('manual');
     setSelectedPlatforms((prev) => {
       const exists = prev.includes(p);
       const next = exists ? prev.filter((item) => item !== p) : [...prev, p];
@@ -287,6 +292,7 @@ export default function ScheduleForm({
       return;
     }
 
+    const sendTikTok = video && selectedPlatforms.includes('TikTok') && tiktokMode !== 'manual';
     setSaving(true);
     setServerError(null);
 
@@ -301,7 +307,8 @@ export default function ScheduleForm({
           scheduled_for: new Date(`${date}T${time}`).toISOString(),
           image_url: existingImage,
           platforms: selectedPlatforms,
-          tiktokMediaRef: autoTikTok && video && selectedPlatforms.includes('TikTok') ? imageRef : undefined,
+          tiktokMediaRef: sendTikTok ? imageRef : undefined,
+          tiktokMode: sendTikTok ? tiktokMode : undefined,
           facebookMediaRef: autoFacebook && selectedPlatforms.includes('Facebook') ? imageRef : undefined,
           instagramImageRef: autoInstagram && selectedPlatforms.includes('Instagram') ? imageRef : undefined,
         }),
@@ -473,69 +480,10 @@ export default function ScheduleForm({
                 ) : isPast ? (
                   <p className="mt-1.5 flex items-center gap-1 text-xs text-danger">
                     <i className="ti ti-alert-triangle text-sm" aria-hidden="true" />
-                    Waktu ini sudah lewat. Jadwal akan langsung tampil sebagai terlewat.
+                    Waktu sudah lewat. Publikasi otomatis dapat langsung diproses setelah jadwal disimpan.
                   </p>
                 ) : null}
               </fieldset>
-
-              {/* Caption */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-3">
-                  <label htmlFor="sch-caption" className="text-sm font-medium text-ink">
-                    Caption
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setTemplatesOpen(true)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  >
-                    <i className="ti ti-file-text text-sm" aria-hidden="true" />
-                    Pakai template
-                  </button>
-                </div>
-                <textarea
-                  id="sch-caption"
-                  ref={captionInput}
-                  value={caption}
-                  rows={7}
-                  onChange={(e) => setCaption(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  placeholder="Tulis caption di sini…"
-                  className={`${fieldClass(false)} resize-y leading-relaxed`}
-                />
-                <button type="button" className={chip + ' disabled:opacity-50'} disabled={video || !imageRef || uploading || generating || saving} onClick={generate}>
-                  {generating ? 'Sedang membuat caption…' : 'Buat Caption dari Gambar'}
-                </button>
-                <div aria-live="polite" className="mt-2 space-y-2 text-sm">
-                  {captionError && <p className="text-danger">{captionError}</p>}
-                  {notes && <p>Catatan untuk petugas: {notes}</p>}
-                  {draft && <div className="rounded-xl border border-line p-3">
-                    <p className="whitespace-pre-wrap">{draft}</p>
-                    <button type="button" className={chip} disabled={saving || generating} onClick={() => { setCaption(draft); setDraft(''); }}>Gunakan Caption Ini</button>
-                  </div>}
-                </div>
-                <p
-                  className={`mt-1.5 text-xs tabular-nums ${
-                    over ? 'text-danger' : 'text-muted'
-                  }`}
-                >
-                  {caption.length.toLocaleString('id-ID')}/
-                  {limit.toLocaleString('id-ID')} karakter (batas{' '}
-                  {previewPlatform === 'Twitter' ? 'X' : previewPlatform})
-                </p>
-                {selectedPlatforms.includes('Twitter') &&
-                  previewPlatform !== 'Twitter' &&
-                  caption.length > PLATFORM_LIMIT['Twitter'] && (
-                    <p className="mt-1 flex items-center gap-1 text-xs text-danger">
-                      <i className="ti ti-alert-triangle text-xs" aria-hidden="true" />
-                      Caption melebihi 280 karakter untuk X / Twitter ({caption.length}/280).
-                    </p>
-                  )}
-              </div>
 
               {/* Foto */}
               <div>
@@ -621,6 +569,95 @@ export default function ScheduleForm({
                 )}
               </div>
 
+              {/* Caption */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <label htmlFor="sch-caption" className="text-sm font-medium text-ink">
+                    Caption
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setTemplatesOpen(true)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <i className="ti ti-file-text text-sm" aria-hidden="true" />
+                    Pakai template
+                  </button>
+                </div>
+                <textarea
+                  id="sch-caption"
+                  ref={captionInput}
+                  value={caption}
+                  rows={7}
+                  onChange={(e) => setCaption(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder="Tulis caption di sini…"
+                  className={`${fieldClass(false)} resize-y leading-relaxed`}
+                />
+                <fieldset disabled={generating || saving} className="my-3 space-y-2 text-sm">
+                  <legend className="mb-2 font-medium">Buat caption dengan AI</legend>
+                  <div className="flex flex-wrap gap-4">
+                    {[false, true].map(custom => (
+                      <label key={String(custom)} className="flex items-center gap-2">
+                        <input type="radio" name="captionSource" checked={usePrompt === custom}
+                          onChange={() => {
+                            setUsePrompt(custom);
+                            setCaptionError('');
+                            setNotes('');
+                            setDraft('');
+                          }}
+                        />
+                        {custom ? 'Instruksi sendiri' : 'Dari gambar'}
+                      </label>
+                    ))}
+                  </div>
+                  {usePrompt && (
+                    <textarea
+                      aria-label="Instruksi untuk AI"
+                      rows={3}
+                      maxLength={2000}
+                      value={prompt}
+                      onChange={e => setPrompt(e.target.value)}
+                      placeholder="Contoh: Ajak warga memperbarui Kartu Keluarga setelah pindah alamat. Gunakan bahasa ramah, maksimal dua kalimat."
+                      className={fieldClass(false)}
+                    />
+                  )}
+                  <button type="button" className={chip + ' disabled:opacity-50'}
+                    disabled={!canGenerate || uploading || generating || saving} onClick={generate}>
+                    {generating ? 'Sedang membuat caption…' : usePrompt ? 'Buat Caption dari Instruksi' : 'Buat Caption dari Gambar'}
+                  </button>
+                </fieldset>
+                <div aria-live="polite" className="mt-2 space-y-2 text-sm">
+                  {captionError && <p className="text-danger">{captionError}</p>}
+                  {notes && <p>Catatan untuk petugas: {notes}</p>}
+                  {draft && <div className="rounded-xl border border-line p-3">
+                    <p className="whitespace-pre-wrap">{draft}</p>
+                    <button type="button" className={chip} disabled={saving || generating} onClick={() => { setCaption(draft); setDraft(''); }}>Gunakan Caption Ini</button>
+                  </div>}
+                </div>
+                <p
+                  className={`mt-1.5 text-xs tabular-nums ${
+                    over ? 'text-danger' : 'text-muted'
+                  }`}
+                >
+                  {caption.length.toLocaleString('id-ID')}/
+                  {limit.toLocaleString('id-ID')} karakter (batas{' '}
+                  {previewPlatform === 'Twitter' ? 'X' : previewPlatform})
+                </p>
+                {selectedPlatforms.includes('Twitter') &&
+                  previewPlatform !== 'Twitter' &&
+                  caption.length > PLATFORM_LIMIT['Twitter'] && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-danger">
+                      <i className="ti ti-alert-triangle text-xs" aria-hidden="true" />
+                      Caption melebihi 280 karakter untuk X / Twitter ({caption.length}/280).
+                    </p>
+                  )}
+              </div>
+
               {/* Platform tujuan upload */}
               <fieldset>
                 <div className="mb-1.5 flex items-center justify-between">
@@ -687,10 +724,21 @@ export default function ScheduleForm({
                   </label>
                 )}
                 {video && selectedPlatforms.includes('TikTok') && (
-                  <label className="mt-3 flex items-center gap-2 text-sm text-ink">
-                    <input type="checkbox" checked={autoTikTok} disabled={!imageRef} onChange={e=>setAutoTikTok(e.target.checked)} />
-                    Kirim video sebagai draf saat jadwal tiba. Buka notifikasi TikTok untuk mengisi caption, memilih visibilitas, dan menekan Posting.
-                  </label>
+                  <div className="mt-3 space-y-1.5 text-sm">
+                    <label htmlFor="tiktok-mode" className="font-medium text-ink">Publikasi video TikTok</label>
+                    <select id="tiktok-mode" className={fieldClass(false)} value={tiktokMode}
+                      disabled={!imageRef || saving} onChange={e => setTiktokMode(e.target.value)}>
+                      <option value="manual">Unggah sendiri</option>
+                      <option value="buffer">Terbitkan otomatis lewat Buffer</option>
+                      <option value="draft">Kirim draf ke TikTok</option>
+                    </select>
+                    {tiktokMode === 'buffer' && (
+                      <p>Video dan caption akan diterbitkan ke akun TikTok tim saat jadwal tiba.</p>
+                    )}
+                    {tiktokMode === 'draft' && (
+                      <p>Buka notifikasi TikTok untuk mengisi caption, memilih visibilitas, dan menekan Posting.</p>
+                    )}
+                  </div>
                 )}
                 {selectedPlatforms.includes('Facebook') && (
                   <label className="mt-3 flex items-center gap-2 text-sm text-ink">

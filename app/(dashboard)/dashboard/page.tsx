@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { readSchedulePlatforms } from "@/lib/schedule-platforms";
+import { publicationPhase, toDate } from "@/app/components/schedules/meta";
 import { pool } from "@/lib/db";
 
 import { getSessionUserId } from "@/lib/auth";
@@ -17,26 +19,12 @@ interface ScheduleRow {
   scheduled_for: Date | string | null;
 }
 
-interface PlatformRow {
-  schedule_id: string;
-  platform: Platform;
-  is_uploaded: number | boolean;
-}
-
 type ScheduleState = "done" | "overdue" | "pending" | "draft";
 
 const PLATFORMS: Platform[] = ["Instagram", "TikTok", "Facebook"];
 
 const emptyYear = (): MonthBucket[] =>
   Array.from({ length: 12 }, () => ({ done: 0, pending: 0, overdue: 0 }));
-
-const toDate = (value: Date | string | null): Date | null => {
-  if (!value) return null;
-
-  const date = value instanceof Date ? value : new Date(value);
-
-  return Number.isNaN(date.getTime()) ? null : date;
-};
 
 export default async function DashboardRoute() {
   // Ambil user dari session lokal
@@ -67,47 +55,27 @@ export default async function DashboardRoute() {
     [userId],
   );
 
-  const [platformRows] = await pool.execute(
-    `
-    SELECT
-      sp.schedule_id,
-      sp.platform,
-      sp.is_uploaded
-    FROM schedule_platforms sp
-    INNER JOIN schedules s
-      ON s.id = sp.schedule_id
-    WHERE s.user_id = ?
-    ORDER BY sp.created_at ASC
-    `,
-    [userId],
-  );
-
   const schedules = scheduleRows as ScheduleRow[];
-  const platformList = platformRows as PlatformRow[];
+  const platformList = await readSchedulePlatforms(userId);
 
   // =========================================================
   // 2. Kelompokkan platform per schedule + hitung per platform
   // =========================================================
 
-  const platformsBySchedule = new Map<
-    string,
-    { platform: Platform; is_uploaded: boolean }[]
-  >();
+  const platformsBySchedule = new Map<string, typeof platformList>();
 
   const platformStats = Object.fromEntries(
     PLATFORMS.map((p) => [p, { total: 0, uploaded: 0 }]),
   ) as Record<Platform, { total: number; uploaded: number }>;
 
   for (const row of platformList) {
-    const uploaded = Boolean(row.is_uploaded);
-
     const list = platformsBySchedule.get(row.schedule_id) ?? [];
-    list.push({ platform: row.platform, is_uploaded: uploaded });
+    list.push(row);
     platformsBySchedule.set(row.schedule_id, list);
 
     if (platformStats[row.platform]) {
       platformStats[row.platform].total++;
-      if (uploaded) platformStats[row.platform].uploaded++;
+      if (row.is_uploaded) platformStats[row.platform].uploaded++;
     }
   }
 
@@ -134,7 +102,7 @@ export default async function DashboardRoute() {
     title: string;
     scheduled_for: string;
     schedule_platforms: { platform: Platform; is_uploaded: boolean }[];
-    ts: number;
+    phase: string | null;
   }[] = [];
 
   for (const schedule of schedules) {
@@ -145,6 +113,7 @@ export default async function DashboardRoute() {
       schedule.status === "published" ||
       (platforms.length > 0 && platforms.every((p) => p.is_uploaded));
 
+    const phase = when && publicationPhase(platforms, when, now);
     let state: ScheduleState;
 
     if (allUploaded) {
@@ -152,7 +121,7 @@ export default async function DashboardRoute() {
     } else if (!when) {
       state = "draft"; // belum punya tanggal
     } else {
-      state = when.getTime() < now.getTime() ? "overdue" : "pending";
+      state = when < now && !phase ? "overdue" : "pending";
     }
 
     // Statistik ringkas
@@ -177,8 +146,8 @@ export default async function DashboardRoute() {
         id: schedule.id,
         title: schedule.title,
         scheduled_for: when.toISOString(),
-        schedule_platforms: platforms,
-        ts: when.getTime(),
+        phase,
+        schedule_platforms: platforms.map(({ platform, is_uploaded }) => ({ platform, is_uploaded })),
       });
     }
   }
@@ -189,10 +158,7 @@ export default async function DashboardRoute() {
 
   const years = [...yearSet].sort((a, b) => a - b);
 
-  const upcomingSchedules = upcoming
-    .sort((a, b) => a.ts - b.ts)
-    .slice(0, 3)
-    .map(({ ts: _ts, ...item }) => item);
+  const upcomingSchedules = upcoming.slice(0, 3);
 
   // =========================================================
   // 4. Tampilkan Dashboard

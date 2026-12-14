@@ -209,6 +209,23 @@ export default function DayPanel({
                   })}
                 </div>
 
+                {s.schedule_platforms?.some(sp => sp.platform === 'TikTok' && !sp.is_uploaded && sp.delivery_state === 'review') && (
+                  <p className="mt-2 text-sm text-danger">Periksa TikTok atau Buffer sebelum menjadwalkan ulang video.</p>
+                )}
+                {s.schedule_platforms?.some(sp =>
+                  sp.platform === 'Instagram' && sp.is_uploaded && sp.delivery_state === 'done'
+                ) && (
+                  <a
+                    href={`/api/instagram/post?schedule=${encodeURIComponent(s.id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline"
+                  >
+                    Lihat di Instagram
+                    <i className="ti ti-external-link" aria-hidden="true" />
+                  </a>
+                )}
+
                 {/* Aksi */}
                 <div className="mt-3 flex items-center gap-1 border-t border-line pt-2.5">
                   <button
